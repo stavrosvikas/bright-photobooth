@@ -8,6 +8,8 @@
 self.importScripts('../vendor/opencv.js');
 
 const FILL_THR = 60, LINE_THR = .0025, FACE_C = 11, FACE_MIN = 90;
+const SMOOTH_PASSES = 2;   // python uses 3; 2 looks the same at print size and saves ~25% on the Android
+const LOCAL_C = 10;        // local shadows: darker than the surroundings by this much -> black (faces in strong light)
 let ready = (async () => {
   if (cv instanceof Promise) cv = await cv;
   // the emscripten module is a "thenable" that resolves to itself: never await it, wait for the runtime instead
@@ -99,7 +101,7 @@ function ink(rgb, mask, fillThr) {   // bright_toon.ink
   const g = new cv.Mat(); cv.cvtColor(rgb, g, cv.COLOR_RGB2GRAY);
   const clahe = new cv.CLAHE(2.0, S(8)); const gc = new cv.Mat(); clahe.apply(g, gc); clahe.delete();
   let s = gc, t = new cv.Mat();
-  for (let i = 0; i < 3; i++) { cv.bilateralFilter(s, t, 9, 40, 9); [s, t] = [t, s]; }
+  for (let i = 0; i < SMOOTH_PASSES; i++) { cv.bilateralFilter(s, t, 9, 40, 9); [s, t] = [t, s]; }
   t.delete();
   // XDoG lines
   const f = new cv.Mat(); s.convertTo(f, cv.CV_32F, 1 / 255); s.delete();
@@ -174,9 +176,22 @@ function scene(frame, maskImg, scale = 1) {   // scenes.scene (look 'ink'); scal
   const bf = new cv.Mat(), sb = new cv.Mat(); cv.bilateralFilter(raw, bf, 9, 30, 9); cv.GaussianBlur(bf, sb, S(0), 3, 3);
   const sel = new Uint8Array(N); let cnt = 0; for (let i = 0; i < N; i++) if (m.data[i] > 127) { sel[i] = 1; cnt++; }
   const fillThr = cnt > 2000 ? Math.max(FILL_THR, pct(sb.data, sel, 30)) : FILL_THR;
-  raw.delete(); bf.delete(); sb.delete();
+  raw.delete(); bf.delete();
   seed = 7;
   const art = ink(rgb, m, fillThr);
+  // local shadows: a bright face over a black shirt gets no blacks from the global level -> comic shading from
+  // what is darker than its own neighbourhood (eye sockets, shadow side, beard, mouth)
+  {
+    const loc = new cv.Mat(), k = Math.floor(W * .06) | 1; cv.blur(sb, loc, S(k));
+    const lb = new cv.Mat(H, W, cv.CV_8U);
+    for (let i = 0; i < N; i++) lb.data[i] = sel[i] && sb.data[i] < loc.data[i] - LOCAL_C ? 255 : 0;
+    cv.medianBlur(lb, lb, 9);
+    const ke = ellipse(7); cv.morphologyEx(lb, lb, cv.MORPH_OPEN, ke); ke.delete();
+    dropSmall(lb, Math.max(40, 150 * scale * scale));
+    for (let i = 0; i < N; i++) if (lb.data[i]) art[i] = 0;
+    loc.delete(); lb.delete();
+  }
+  sb.delete();
   // white sticker halo + black line around the group
   const hard = new cv.Mat(H, W, cv.CV_8U); for (let i = 0; i < N; i++) hard.data[i] = sel[i];
   const halo = new cv.Mat(), ring = new cv.Mat();
