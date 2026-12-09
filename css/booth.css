@@ -1,0 +1,158 @@
+/* Bright Collective photobooth — black / white, Bright illustration world.
+   Fonts: ABC Ginto GRK Nord (headings), ABC Diatype Greek Mono (UI). Files live in /fonts (not in git). */
+@font-face { font-family: 'Ginto Nord'; src: url(../fonts/ABCGintoGRKNord-Medium-Trial.otf); font-weight: 500; }
+@font-face { font-family: 'Ginto Nord'; src: url(../fonts/ABCGintoGRKNord-Bold-Trial.otf); font-weight: 700; }
+@font-face { font-family: 'Ginto Nord'; src: url(../fonts/ABCGintoGRKNord-Black-Trial.otf); font-weight: 900; }
+@font-face { font-family: 'Diatype Mono'; src: url(../fonts/ABCDiatypeGreekMono-Regular-Trial.otf); font-weight: 400; }
+@font-face { font-family: 'Diatype Mono'; src: url(../fonts/ABCDiatypeGreekMono-Medium-Trial.otf); font-weight: 500; }
+@font-face { font-family: 'Diatype Mono'; src: url(../fonts/ABCDiatypeGreekMono-Bold-Trial.otf); font-weight: 700; }
+
+:root { --head: 'Ginto Nord', system-ui, sans-serif; --mono: 'Diatype Mono', ui-monospace, monospace; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; color: #fff; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+
+/* fixed 1920x1080 stage, scaled to the screen by app.js */
+#stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; background: #000; font-family: var(--head); }
+
+.mono { font-family: var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+.h0 { font: 900 168px/0.95 var(--head); letter-spacing: -.01em; }
+.h1 { font: 900 84px/1 var(--head); }
+.small { font-size: 20px; opacity: .8; }
+.tiny { font-size: 14px; opacity: .5; }
+
+/* ---------------------------------------------------------------- live source */
+#live, #live > * { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#video, #testimg { object-fit: cover; }
+#video.mirror { transform: scaleX(-1); }
+#testimg, #ar { display: none; }
+#nocam { display: none; inset: auto 0 auto 0; top: 420px; height: auto; text-align: center; font-size: 30px; letter-spacing: .14em; }
+body.nocam #nocam { display: block; }
+/* BRIGHT ΣΚΗΝΕΣ: live scene 3:2, centred; the raw camera stays running underneath but unseen */
+#live #scenecv { display: none; left: 150px; width: 1620px; height: 1080px; background: #000; }
+body.scenes #live #scenecv { display: block; }
+body.scenes #video, body.scenes #testimg { opacity: 0; }
+body.scenes #live .shade { background: linear-gradient(#0008 0, #0000 200px); }
+.uiband { display: none; position: absolute; left: 0; right: 0; bottom: 0; height: 430px;
+  background: linear-gradient(#0000 0, #000 90px); }
+body.scenes .uiband { display: block; }
+.scene-next { margin-top: 14px; letter-spacing: .2em; }
+.grid4 { display: none; grid-template-columns: 1fr 1fr; gap: 14px; }
+.grid4 img { width: 570px; height: 380px; display: block; }
+.frame.four { outline: none; }
+.frame.four #previewImg { display: none; }
+.frame.four .grid4 { display: grid; }
+#ar { background: #000; }
+#live .shade { pointer-events: none; background:
+  linear-gradient(#000c 0, #0000 240px), linear-gradient(0deg, #000e 0, #0009 300px, #0000 470px); }
+body.ar #live .shade { background: linear-gradient(#000a 0, #0000 220px), linear-gradient(0deg, #000d 0, #0000 380px); }
+
+/* ---------------------------------------------------------------- screens */
+.screen { position: absolute; inset: 0; display: none; }
+.screen.on { display: block; animation: fade .35s ease both; }
+body.nolive #live { visibility: hidden; }
+.screen.black { background: #000; }
+.screen.space { background: #000; }
+@keyframes fade { from { opacity: 0 } }
+
+.stars { position: absolute; inset: 0; width: 100%; height: 100%; }
+.spark { position: absolute; animation: twinkle 2.4s ease-in-out infinite; }
+.spark.s2, .spark.s4, .spark.s6 { animation-delay: -1.2s; }
+@keyframes twinkle { 50% { transform: scale(.55) rotate(20deg); opacity: .5; } }
+
+.rule { display: flex; align-items: center; gap: 22px; font: 700 20px var(--head); letter-spacing: .02em; }
+.rule::after { content: ''; flex: 1; height: 1.5px; background: #fff; }
+
+/* buttons: square, white line or white block (brand manual: black/white, no gradients) */
+.btn { font: 900 30px var(--head); color: #fff; background: transparent; border: 2px solid #fff; border-radius: 0;
+  padding: 0 36px; height: 84px; cursor: pointer; letter-spacing: .01em; transition: transform .12s, background .15s, color .15s; }
+.btn:active { transform: scale(.97); }
+.btn-solid { background: #fff; color: #000; }
+.btn-line { background: #0008; }
+.btn-l { width: 520px; height: 128px; font-size: 56px; }
+.btn-xl { width: 600px; height: 132px; font-size: 72px; }
+
+/* ---------------------------------------------------------------- 1. idle */
+.brandbar { position: absolute; left: 72px; top: 60px; }
+.logo { height: 74px; display: block; }
+.brandbar .sub { margin-top: 18px; font-size: 18px; }
+.brandbar .sep { opacity: .45; margin: 0 .4em; }
+.spark.s1 { right: 110px; top: 70px; width: 46px; }
+.spark.s2 { right: 190px; top: 150px; width: 24px; }
+.picker { position: absolute; left: 72px; right: 72px; bottom: 214px; }
+.chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 22px; }
+.chip { height: 104px; border: 2px solid #fff; background: #0009; color: #fff; text-align: left; padding: 14px 13px;
+  display: flex; flex-direction: column; justify-content: space-between; cursor: pointer; border-radius: 0; font-family: var(--head); }
+.chip b { font: 900 20px/1.05 var(--head); hyphens: manual; }
+.chip small { font: 400 12px var(--mono); letter-spacing: .12em; opacity: .75; }
+.chip.on { background: #fff; color: #000; }
+.chip.on small { opacity: .9; }
+#go { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); }
+#go:active { transform: translateX(-50%) scale(.97); }
+.ar-loading { position: absolute; left: 0; right: 0; top: 46%; text-align: center; font-size: 22px; display: none; }
+body.ar-loading .ar-loading { display: block; }
+
+/* ---------------------------------------------------------------- 2. countdown */
+#s-count .hint { position: absolute; top: 64px; left: 0; right: 0; text-align: center; font-size: 26px; }
+.num { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-54%); text-align: center;
+  font: 900 440px/1 var(--head); text-shadow: 0 8px 60px #0006; }
+.num.pop { animation: pop .9s cubic-bezier(.2, .9, .3, 1) both; }
+@keyframes pop { from { transform: translateY(-54%) scale(1.35); opacity: 0 } 25% { opacity: 1 } }
+.poses { position: absolute; left: 0; right: 0; bottom: 96px; text-align: center; display: none; }
+.poses.on { display: block; }
+.pose-label { font: 900 64px var(--head); }
+.dots { display: flex; justify-content: center; gap: 16px; margin-top: 22px; }
+.dots i { width: 22px; height: 22px; border: 2px solid #fff; }
+.dots i.done { background: #fff; }
+.dots i.now { background: #fff; animation: blink .5s steps(2) infinite; }
+body .poses { left: 50%; right: auto; transform: translateX(-50%); bottom: 60px; background: #000; padding: 26px 56px 30px; }
+@keyframes blink { 50% { background: transparent } }
+#flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+#flash.go { animation: flash .55s ease-out; }
+@keyframes flash { from { opacity: 1 } }
+
+/* ---------------------------------------------------------------- 3. processing */
+.wait-cloud { position: absolute; left: 50%; bottom: -330px; width: 1100px; transform: translateX(-50%); }
+.wait-star { position: absolute; left: 50%; bottom: 250px; height: 430px; transform: translateX(-50%); animation: walk 1.2s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes walk { 0%, 100% { transform: translateX(-50%) rotate(-3deg) translateY(0) } 50% { transform: translateX(-50%) rotate(3deg) translateY(-14px) } }
+.wait-copy { position: absolute; left: 0; right: 0; top: 96px; text-align: center; }
+.wait-copy .mono { margin-top: 26px; }
+.bar { width: 760px; height: 10px; border: 2px solid #fff; margin: 34px auto 0; }
+.bar i { display: block; height: 100%; width: 0; background: #fff; }
+.spark.s3 { left: 280px; top: 330px; width: 60px; }
+.spark.s4 { right: 330px; top: 420px; width: 34px; }
+
+/* ---------------------------------------------------------------- 4. preview */
+.frame-wrap { position: absolute; left: 0; right: 0; top: 48px; height: 790px; display: flex; justify-content: center; align-items: center; }
+.frame { position: relative; outline: 2px solid #fff; outline-offset: 10px; line-height: 0; }
+.frame img { display: block; max-width: 1180px; max-height: 760px; }
+#guides > div { position: absolute; border: 2px dashed #fff; background: #fff2; display: flex; align-items: center; justify-content: center;
+  font: 500 16px var(--mono); letter-spacing: .14em; line-height: 1.2; text-align: center; color: #fff; }
+.actions { position: absolute; left: 0; right: 0; bottom: 64px; display: flex; justify-content: center; gap: 72px; }
+.corner { position: absolute; right: 40px; bottom: 30px; font-size: 16px; opacity: .55; }
+
+/* ---------------------------------------------------------------- 4b. error */
+.err-ufo { position: absolute; left: 50%; top: 70px; width: 380px; transform: translateX(-50%); }
+.err-copy { position: absolute; left: 0; right: 0; top: 520px; text-align: center; }
+.err-copy .mono { margin-top: 22px; }
+.err-copy .actions { position: static; margin-top: 60px; }
+
+/* ---------------------------------------------------------------- 5. printing */
+.print-ufo { position: absolute; left: 50%; top: 40px; width: 420px; transform: translateX(-50%); animation: hover 3s ease-in-out infinite; }
+@keyframes hover { 50% { transform: translateX(-50%) translateY(-16px) rotate(-2deg) } }
+.print-copy { position: absolute; left: 0; right: 0; top: 520px; text-align: center; }
+.print-copy .lead { margin-top: 30px; font-size: 26px; }
+.spark.s5 { left: 360px; top: 200px; width: 56px; }
+.spark.s6 { right: 380px; top: 300px; width: 30px; }
+
+/* ---------------------------------------------------------------- 6. operator */
+.op { position: absolute; inset: 0; background: #000; padding: 64px 96px; display: none; z-index: 20; }
+.op.on { display: block; }
+.op .rule { font-size: 40px; }
+.op pre { margin: 34px 0 0; padding: 30px 34px; border: 2px solid #fff; min-height: 330px; font-size: 26px; line-height: 1.6; letter-spacing: .06em; white-space: pre-wrap; }
+.op-btns { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 40px; }
+.op-btns .btn { font-size: 26px; height: 92px; }
+.op .tiny { margin-top: 36px; text-transform: none; }
+
+#toast { position: absolute; left: 50%; top: 40px; transform: translateX(-50%); background: #fff; color: #000; padding: 14px 26px; font-size: 18px; display: none; z-index: 30; }
+#toast.on { display: block; }
+body.noanim *, body.noanim *::after { animation: none !important; transition: none !important; }

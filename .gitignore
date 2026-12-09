@@ -1,0 +1,8 @@
+# ABC Ginto / Diatype are unlicensed TRIAL files here: never commit fonts.
+fonts/
+# guest photos + print queue
+server/prints/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
