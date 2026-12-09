@@ -1,5 +1,5 @@
 // Print compositions: 10x15 single (1800x1200) and the strip sheet (two 4-pose strips on one 10x15).
-import C from './config.js?v=20261209c';
+import C from './config.js?v=20261209d';
 
 const P = C.print;
 export const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };

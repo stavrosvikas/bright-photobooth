@@ -73,7 +73,7 @@ body.nolive #live { visibility: hidden; }
 
 /* ---------------------------------------------------------------- 1. idle */
 .brandbar { position: absolute; left: 72px; top: 60px; }
-.logo { height: 74px; display: block; }
+.logo { height: 96px; display: block; }
 .brandbar .sub { margin-top: 18px; font-size: 18px; }
 .brandbar .sep { opacity: .45; margin: 0 .4em; }
 .spark.s1 { right: 110px; top: 70px; width: 46px; }
