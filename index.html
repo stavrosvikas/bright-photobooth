@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Bright Photobooth — XMAS Party</title>
+<link rel="icon" href="assets/brand/mark_outline_white.svg">
+<link rel="stylesheet" href="css/booth.css">
+</head>
+<body>
+<div id="stage">
+
+  <!-- live source: camera / test image / xmas AR iframe -->
+  <div id="live">
+    <video id="video" playsinline muted autoplay></video>
+    <img id="testimg" alt="">
+    <iframe id="ar" title="XMAS AR" allow="camera"></iframe>
+    <canvas id="scenecv"></canvas>
+    <div id="nocam" class="mono">ΔΕΝ ΒΡΙΣΚΩ ΚΑΜΕΡΑ — ΞΑΝΑΔΟΚΙΜΑΖΩ…</div>
+    <div class="shade"></div>
+  </div>
+
+  <!-- 1. START / VIEWFINDER -->
+  <section id="s-idle" class="screen">
+    <div class="uiband"></div>
+    <header class="brandbar">
+      <img id="logo" class="logo" src="assets/brand/logo_bright_white.svg" alt="BRIGHT">
+      <div class="mono sub">PHOTOBOOTH <span class="sep">/</span> XMAS PARTY</div>
+    </header>
+    <img class="spark s1" src="assets/ill/sparkle_01.svg" alt="">
+    <img class="spark s2" src="assets/ill/sparkle_02.svg" alt="">
+    <div class="ar-loading mono" id="arLoading">ΦΟΡΤΩΝΕΙ ΤΟ XMAS AR…</div>
+    <div class="picker">
+      <div class="rule"><span>ΔΙΑΛΕΞΕ ΣΤΥΛ</span></div>
+      <div id="styles" class="chips"></div>
+    </div>
+    <button id="go" class="btn btn-solid btn-xl">ΤΡΑΒΑ</button>
+  </section>
+
+  <!-- 2. COUNTDOWN (single + 4 poses) -->
+  <section id="s-count" class="screen">
+    <div class="mono hint">ΚΟΙΤΑ ΤΗΝ ΚΑΜΕΡΑ ΠΑΝΩ ΑΠΟ ΤΗΝ ΟΘΟΝΗ</div>
+    <div id="num" class="num">3</div>
+    <div id="poses" class="poses">
+      <div id="poseLabel" class="pose-label">ΠΟΖΑ 1/4</div>
+      <div id="sceneNext" class="mono small scene-next"></div>
+      <div id="poseDots" class="dots"><i></i><i></i><i></i><i></i></div>
+    </div>
+  </section>
+  <div id="flash"></div>
+
+  <!-- 3. PROCESSING -->
+  <section id="s-wait" class="screen space">
+    <canvas class="stars"></canvas>
+    <img class="spark s3" src="assets/ill/sparkle_01.svg" alt="">
+    <img class="spark s4" src="assets/ill/sparkle_02.svg" alt="">
+    <img class="wait-cloud" src="assets/ill/CLOUD_main.svg" alt="">
+    <img class="wait-star" src="assets/ill/star_character.svg" alt="">
+    <div class="wait-copy">
+      <div class="h1">ΓΙΝΕΤΑΙ ΜΑΓΕΙΑ…</div>
+      <div class="bar"><i id="waitBar"></i></div>
+      <div class="mono small" id="waitStyle">BRIGHT TOON</div>
+    </div>
+  </section>
+
+  <!-- 4. PREVIEW -->
+  <section id="s-preview" class="screen black">
+    <div class="frame-wrap">
+      <div id="frame" class="frame">
+        <img id="previewImg" alt="">
+        <div id="grid4" class="grid4"></div>
+        <div id="guides"></div>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="again" class="btn btn-line btn-l">ΞΑΝΑ</button>
+      <button id="print" class="btn btn-solid btn-l">ΤΥΠΩΣΕ</button>
+    </div>
+    <div class="mono corner" id="previewStyle">ΚΛΑΣΙΚΗ</div>
+  </section>
+
+  <!-- 4b. FILTER ERROR -->
+  <section id="s-error" class="screen space">
+    <canvas class="stars"></canvas>
+    <img class="err-ufo" src="assets/ill/UFO_beam.svg" alt="">
+    <div class="err-copy">
+      <div class="h1">ΔΕΝ ΣΕ ΒΡΗΚΑΜΕ!</div>
+      <div class="mono small" id="errMsg">ΣΤΑΣΟΥ ΣΤΗ ΜΕΣΗ, ΚΟΝΤΑ ΣΤΗΝ ΚΑΜΕΡΑ, ΚΑΙ ΞΑΝΑ</div>
+      <div class="actions">
+        <button id="errAgain" class="btn btn-solid btn-l">ΞΑΝΑ</button>
+        <button id="errClassic" class="btn btn-line btn-l">ΚΛΑΣΙΚΗ</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. PRINTING -->
+  <section id="s-printing" class="screen space">
+    <canvas class="stars"></canvas>
+    <img class="print-ufo" src="assets/ill/UFO_beam.svg" alt="">
+    <img class="spark s5" src="assets/ill/sparkle_01.svg" alt="">
+    <img class="spark s6" src="assets/ill/sparkle_02.svg" alt="">
+    <div class="print-copy">
+      <div class="h0">ΤΥΠΩΝΕΤΑΙ!</div>
+      <div class="mono lead">ΠΑΡΕ ΤΗ ΦΩΤΟΓΡΑΦΙΑ ΣΟΥ ΑΠΟ ΚΑΤΩ ΣΕ ΛΙΓΑ ΔΕΥΤΕΡΟΛΕΠΤΑ</div>
+      <div class="bar"><i id="printBar"></i></div>
+    </div>
+  </section>
+
+  <!-- 6. OPERATOR (hidden: 5 taps on the logo, or key O) -->
+  <section id="s-op" class="op">
+    <div class="rule"><span>OPERATOR</span></div>
+    <pre id="opStatus" class="mono">…</pre>
+    <div class="op-btns">
+      <button class="btn btn-solid" data-op="test">TEST PRINT</button>
+      <button class="btn btn-line" data-op="copies">ΑΝΤΙΤΥΠΑ: 1</button>
+      <button class="btn btn-line" data-op="paper">ΧΑΡΤΙ: ΓΕΜΙΣΜΑ</button>
+      <button class="btn btn-line" data-op="source">ΠΗΓΗ: ΚΑΜΕΡΑ</button>
+      <button class="btn btn-line" data-op="guides">ΟΔΗΓΟΙ BRANDING: OFF</button>
+      <button class="btn btn-line" data-op="reload">RELOAD</button>
+      <button class="btn btn-line" data-op="close">ΚΛΕΙΣΙΜΟ</button>
+    </div>
+    <div class="mono tiny">ΑΝΟΙΓΕΙ ΜΕ 5 ΑΓΓΙΓΜΑΤΑ ΣΤΟ LOGO Ή ΜΕ ΤΟ ΠΛΗΚΤΡΟ O</div>
+  </section>
+
+  <div id="toast" class="mono"></div>
+</div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

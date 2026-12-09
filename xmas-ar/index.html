@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bright Xmas AR — realistic</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,sans-serif}
+  #stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+  #wrap{position:relative}
+  #wrap canvas{position:absolute;left:0;top:0;width:100%;height:100%}
+  #wrap.mirror{transform:scaleX(-1)}
+  #ui{position:absolute;left:0;right:0;bottom:28px;display:flex;justify-content:center;gap:16px}
+  button{font:700 28px system-ui;padding:18px 48px;border-radius:999px;border:0;background:#fff;color:#000;cursor:pointer}
+  #status{position:absolute;left:12px;top:10px;color:#fff;font:13px monospace;opacity:.7}
+  #shot{position:absolute;inset:0;background:#000;display:none;align-items:center;justify-content:center;flex-direction:column;gap:20px}
+  #shot img{max-width:90vw;max-height:80vh}
+</style>
+<script type="importmap">{"imports":{"three":"./three/three.module.js"}}</script>
+</head>
+<body>
+<div id="stage"><div id="wrap">
+  <canvas id="bg"></canvas><canvas id="gl"></canvas><canvas id="fx"></canvas>
+</div></div>
+<div id="status">loading…</div>
+<div id="ui"><button id="snap">ΤΡΑΒΑ</button></div>
+<div id="shot"><img id="shotImg"><button id="again">ΞΑΝΑ</button></div>
+<video id="vid" playsinline muted style="display:none"></video>
+
+<script type="module">
+import * as THREE from 'three';
+import { FaceLandmarker, FilesetResolver } from './mp/vision_bundle.mjs';
+
+const Q = new URLSearchParams(location.search);
+const TEST_IMG = Q.get('img');          // ?img=test_group.jpg  -> still image instead of camera
+const MAX_FACES = 6;
+const $ = id => document.getElementById(id);
+const status = t => $('status').textContent = t;
+
+// ---------------------------------------------------------------- source (camera or test image)
+let src, W, H, isVideo = !TEST_IMG;
+if (TEST_IMG) {
+  src = new Image(); src.src = TEST_IMG; await src.decode();
+  W = src.naturalWidth; H = src.naturalHeight;
+} else {
+  src = $('vid');
+  src.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  await src.play();
+  W = src.videoWidth; H = src.videoHeight;
+  $('wrap').classList.add('mirror');   // selfie view; the printed still is un-mirrored
+}
+for (const id of ['bg', 'gl', 'fx']) { $(id).width = W; $(id).height = H; }
+function fit() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  $('wrap').style.width = W * s + 'px'; $('wrap').style.height = H * s + 'px';
+}
+fit(); addEventListener('resize', fit);
+const bg = $('bg').getContext('2d'), fx = $('fx').getContext('2d');
+const det = document.createElement('canvas'); det.width = 640; det.height = Math.round(640 * H / W);
+const detG = det.getContext('2d', { willReadFrequently: true });
+
+// ---------------------------------------------------------------- face landmarker (CPU)
+status('loading face model…');
+const files = await FilesetResolver.forVisionTasks('./mp/wasm');
+const lm = await FaceLandmarker.createFromOptions(files, {
+  baseOptions: { modelAssetPath: './mp/face_landmarker.task', delegate: 'CPU' },
+  runningMode: isVideo ? 'VIDEO' : 'IMAGE', numFaces: MAX_FACES,
+  minFaceDetectionConfidence: .4, minFacePresenceConfidence: .4, minTrackingConfidence: .4,
+});
+
+// ---------------------------------------------------------------- three.js scene in pixel space
+const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), alpha: true, antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+const cam = new THREE.OrthographicCamera(0, W, 0, -H, -10000, 10000);
+cam.position.z = 5000;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a7a70, 1.6));
+const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(.3, .6, 1); scene.add(key);
+const rim = new THREE.DirectionalLight(0xbfd4ff, .8); rim.position.set(-.6, .2, -.4); scene.add(rim);
+// soft env so the red nose / gold glasses get real highlights
+const pm = new THREE.PMREMGenerator(renderer);
+const envScene = new THREE.Scene();
+const box = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), new THREE.MeshBasicMaterial({ color: 0x404040, side: THREE.BackSide }));
+envScene.add(box);
+const lamp = new THREE.Mesh(new THREE.PlaneGeometry(4, 3), new THREE.MeshBasicMaterial({ color: 0xffffff })); lamp.position.set(1, 3, 4.9); lamp.lookAt(0, 0, 0); envScene.add(lamp);
+scene.environment = pm.fromScene(envScene, .04).texture;
+
+// ---------------------------------------------------------------- realistic textured parts (AI-made once, offline; no API at runtime)
+const AN = await (await fetch('./assets/anchors.json')).json();
+const TL = new THREE.TextureLoader();
+const tex = async f => { const t = await TL.loadAsync('./assets/' + f); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+const T = { hat: await tex('hat.png'), bt: await tex('beard_top_soft.png'), bb: await tex('beard_bot_soft.png'), ant: await tex('antlers.png'), gl: await tex('glasses.png') };
+const noseMat = new THREE.MeshPhysicalMaterial({ color: 0xff1a1a, roughness: .12, clearcoat: 1, clearcoatRoughness: .05, emissive: 0x550000, emissiveIntensity: .6, depthTest: false });
+
+// textured plane; image point (ax, ay) (0..1, y down) sits at the mesh origin; width in head units
+function card(t, w, aspect, ax, ay, order) {
+  const g = new THREE.PlaneGeometry(1, 1); g.translate(.5 - ax, ay - .5, 0);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false }));
+  m.scale.set(w, w * aspect, 1); m.renderOrder = order; return m;
+}
+const glowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(.16, 'rgba(255,255,255,.95)'); r.addColorStop(.34, 'rgba(255,255,255,.35)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+})();
+const BULB = [0xff2a3a, 0xffd24a, 0x3aff7a, 0x4a8bff, 0xff7ae0, 0xff9a2a];
+
+// sizes in head units (1 = distance between landmarks 234 and 454)
+const HAT_W = 1.12 / AN.hat.open_w, BEARD_W = 1.2, ANT_A = AN.antlers.h / AN.antlers.w;
+// antlers: the image is split in its left and right antler; each grows from the side of the head, behind it
+const ANT_W = .62;                         // width of ONE antler (head units)
+const ANT_BASE = [.85, .15], ANT_BY = .97;  // where each antler's base is, inside its half of the image
+const ANT_X = .36, ANT_TILT = .32;         // base distance from the head centre, outward lean (rad)
+const FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
+const halfTex = side => { const t = T.ant.clone(); t.repeat.set(.5, 1); t.offset.set(side * .5, 0); t.needsUpdate = true; return t; };
+function makeRig() {
+  const rig = { head: new THREE.Group() };
+  rig.ant = new THREE.Group();
+  rig.antSide = [0, 1].map(side => {
+    const g = new THREE.Group(), c = card(halfTex(side), ANT_W, 2 * ANT_A, ANT_BASE[side], ANT_BY, 1);
+    c.material.depthTest = c.material.depthWrite = true; c.material.alphaTest = .35; g.add(c); rig.ant.add(g); return g;
+  });
+  rig.antCards = rig.antSide.map(g => g.children[0]);
+  // invisible head silhouette (face oval stretched up over the hair): hides the antler bases -> they sit behind the head
+  rig.occ = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
+  rig.occ.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array((FACE_OVAL.length + 1) * 3), 3));
+  rig.occ.geometry.setIndex(FACE_OVAL.flatMap((_, i) => [0, i + 1, (i + 1) % FACE_OVAL.length + 1]));
+  rig.occ.renderOrder = 0; rig.occ.frustumCulled = false;
+
+  rig.lights = AN.antlers.lights.map(([x, y], i) => {
+    const c = BULB[i % BULB.length];
+    const core = new THREE.Mesh(new THREE.CircleGeometry(.034, 20), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).lerp(new THREE.Color(0xffffff), .3), transparent: true, depthTest: false }));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: c, blending: THREE.AdditiveBlending, transparent: true, depthTest: false, depthWrite: false }));
+    const g = new THREE.Group(); g.add(halo, core); core.renderOrder = 3; halo.renderOrder = 2;
+    core.material.depthTest = halo.material.depthTest = true;
+    const side = x < .5 ? 0 : 1, hx = side ? (x - .5) / .5 : x / .5;
+    g.position.set((hx - ANT_BASE[side]) * ANT_W, (ANT_BY - y) * ANT_W * 2 * ANT_A, .01);
+    g.userData = { halo, core, ph: Math.random() * 6.28, sp: 1.2 + Math.random() * 2.2 };
+    rig.antSide[side].add(g); return g;
+  });
+  rig.hat = card(T.hat, HAT_W, AN.hat.h / AN.hat.w, AN.hat.ax, AN.hat.ay, 4);
+  rig.glasses = card(T.gl, 1, AN.glasses.h / AN.glasses.w, .5, .5, 5);
+  rig.bbot = card(T.bb, BEARD_W, AN.beard.h / AN.beard.w, AN.beard.mx, AN.beard.my, 6);
+  rig.btop = card(T.bt, BEARD_W, AN.beard.h / AN.beard.w, AN.beard.mx, AN.beard.my, 7);
+  rig.head.add(rig.occ, rig.ant, rig.hat, rig.glasses, rig.btop, rig.bbot);
+  for (const m of [rig.hat, rig.btop, rig.bbot]) m.material.depthTest = true;   // hidden by a nearer person's head / antlers
+  rig.nose = new THREE.Mesh(new THREE.SphereGeometry(.13, 32, 24), noseMat); rig.nose.renderOrder = 8;
+  rig.glassesScore = 0;
+  scene.add(rig.head, rig.nose);
+  return rig;
+}
+const rigs = Array.from({ length: MAX_FACES }, makeRig);
+
+// ---------------------------------------------------------------- does this face already wear glasses?
+// a frame makes a strong horizontal edge across the nose bridge; bare skin there is smooth
+let detPix = null;
+function edgeAt(l, i, half) {
+  const dw = det.width, dh = det.height, cx = l[i].x * dw, cy = l[i].y * dh;
+  let e = 0, n = 0;
+  for (let y = Math.round(cy - half); y < cy + half; y++) for (let x = Math.round(cx - half * .6); x < cx + half * .6; x++) {
+    if (x < 1 || y < 1 || x >= dw - 1 || y >= dh - 2) continue;
+    const k = (y * dw + x) * 4, k2 = ((y + 1) * dw + x) * 4;
+    e += Math.abs(detPix[k] + detPix[k + 1] + detPix[k + 2] - detPix[k2] - detPix[k2 + 1] - detPix[k2 + 2]); n++;
+  }
+  return n ? e / n : 0;
+}
+function faceLum(l) {
+  const dw = det.width, x = Math.round(l[4].x * dw), y = Math.round(l[4].y * det.height);
+  let s = 0, n = 0;
+  for (let dy = -6; dy <= 6; dy += 3) for (let dx = -6; dx <= 6; dx += 3) {
+    const k = ((y + dy) * dw + x + dx) * 4;
+    if (k >= 0 && k < detPix.length) { s += detPix[k] * .3 + detPix[k + 1] * .59 + detPix[k + 2] * .11; n++; }
+  }
+  return n ? s / n : 150;
+}
+let GLASSES_MODE = Q.get('glasses') || 'auto';      // key G cycles auto / always / never
+addEventListener('keydown', e => { if (e.key.toLowerCase() === 'g') GLASSES_MODE = { auto: 'always', always: 'never', never: 'auto' }[GLASSES_MODE]; });
+
+// ---------------------------------------------------------------- per-frame placement
+const V = (l, i) => new THREE.Vector3(l[i].x * W, -l[i].y * H, -l[i].z * W);
+const tmpM = new THREE.Matrix4();
+function place(rig, l, role, t) {
+  const pL = V(l, 234), pR = V(l, 454), top = V(l, 10), chin = V(l, 152);
+  const s = pL.distanceTo(pR);
+  const r = pR.clone().sub(pL).normalize();
+  const upRaw = top.clone().sub(chin);
+  const u = upRaw.sub(r.clone().multiplyScalar(r.dot(upRaw))).normalize();
+  const f = new THREE.Vector3().crossVectors(r, u).normalize();
+  const c = pL.clone().add(pR).multiplyScalar(.5);
+  tmpM.makeBasis(r, u, f).setPosition(c);
+  rig.head.matrixAutoUpdate = false;
+  rig.head.matrix.copy(tmpM).multiply(new THREE.Matrix4().makeScale(s, s, s));
+  const inv = rig.head.matrix.clone().invert();
+  // depth between people: the bigger (nearer) face is in front. A pure shift towards the (orthographic) camera,
+  // after the local frame is taken, so nothing moves on screen.
+  rig.head.matrix.premultiply(new THREE.Matrix4().makeTranslation(0, 0, s * 8));
+  const loc = i => V(l, i).applyMatrix4(inv);
+  const santa = role === 'santa';
+  rig.hat.visible = rig.btop.visible = rig.bbot.visible = santa;
+  rig.ant.visible = rig.nose.visible = !santa;
+
+  // light match: darker room -> darker props
+  if (detPix) {
+    const k = Math.min(1.05, Math.max(.6, faceLum(l) / 150));
+    for (const m of [rig.hat, rig.btop, rig.bbot, rig.glasses, ...rig.antCards]) m.material.color.setScalar(k);
+  }
+  const tL = loc(10);
+  rig.hat.position.set(0, tL.y - .08, tL.z);
+  rig.ant.position.set(0, 0, 0);
+  if (rig.ant.visible) {
+    // antlers: from the sides of the head, a little below the top of the forehead, behind the head
+    rig.antSide.forEach((g, side) => {
+      g.position.set((side ? 1 : -1) * ANT_X, tL.y - .1, tL.z - .35);
+      g.rotation.z = (side ? -1 : 1) * ANT_TILT;
+    });
+  }
+  {
+    // head silhouette, flat, just in front of the antlers: oval a bit wider and stretched upwards for the hair
+    const pts = FACE_OVAL.map(loc), cx = pts.reduce((a, q) => a + q.x, 0) / pts.length, cy = pts.reduce((a, q) => a + q.y, 0) / pts.length;
+    const pos = rig.occ.geometry.attributes.position, z = tL.z - .15;
+    pos.setXYZ(0, cx, cy, z);
+    pts.forEach((q, i) => pos.setXYZ(i + 1, cx + (q.x - cx) * 1.1, q.y > cy ? cy + (q.y - cy) * 1.4 : q.y, z));
+    pos.needsUpdate = true;
+  }
+  for (const g of rig.lights) {
+    const b = .5 + .5 * Math.sin(t / 1000 * g.userData.sp + g.userData.ph);
+    g.userData.halo.material.opacity = .45 + .55 * b; g.userData.halo.scale.setScalar(.14 + .12 * b);
+    g.userData.core.material.opacity = .65 + .35 * b;
+  }
+  // beard: top half rides on the upper lip, bottom half on the lower lip -> the mouth can open
+  const up = loc(13), lo = loc(14), mouthW = loc(61).distanceTo(loc(291));
+  const bw = Math.max(BEARD_W, mouthW / AN.beard.mw * .9);
+  rig.btop.scale.set(bw, bw * AN.beard.h / AN.beard.w, 1); rig.bbot.scale.copy(rig.btop.scale);
+  // moustache's lower edge = top of the upper lip (0), beard's upper edge = bottom of the lower lip (17)
+  const holeH = bw * AN.beard.h / AN.beard.w * AN.beard.mh, l0 = loc(0), l17 = loc(17);
+  rig.btop.position.set((up.x + l0.x) / 2, l0.y - holeH * .5 + .02, up.z + .12);
+  rig.bbot.position.set((lo.x + l17.x) / 2, l17.y + holeH * .5 - .015, lo.z + .1);
+  // glasses: only if this person doesn't already wear some
+  if (detPix) {
+    const half = s / W * det.width * .05;
+    const sc = edgeAt(l, 168, half) / (edgeAt(l, 151, half) + 4);
+    rig.glassesScore = rig.glassesScore ? rig.glassesScore * .8 + sc * .2 : sc;
+  }
+  const own = rig.glassesScore > 2.2;
+  rig.glasses.visible = santa && (GLASSES_MODE === 'always' || (GLASSES_MODE === 'auto' && !own));
+  const eL = loc(468), eR = loc(473);
+  const gw = eL.distanceTo(eR) / .56;
+  rig.glasses.scale.set(gw, gw * AN.glasses.h / AN.glasses.w, 1);
+  rig.glasses.position.set((eL.x + eR.x) / 2, (eL.y + eR.y) / 2 - .015, Math.max(eL.z, eR.z) + .1);
+  rig.glasses.rotation.z = Math.atan2(eR.y - eL.y, eR.x - eL.x);
+  rig.dbg = rig.glassesScore.toFixed(1);
+  // reindeer nose
+  rig.nose.position.copy(V(l, 1).add(f.clone().multiplyScalar(s * .07)));
+  rig.nose.scale.setScalar(s * .9);
+}
+
+// ---------------------------------------------------------------- landmark smoothing (match faces frame to frame)
+let prev = [];
+function smooth(faces) {
+  const out = [];
+  for (const l of faces) {
+    const cx = l[1].x, cy = l[1].y;
+    let best = null, bd = .08;
+    for (const p of prev) { const d = Math.hypot(p[1].x - cx, p[1].y - cy); if (d < bd) { bd = d; best = p; } }
+    if (best) out.push(l.map((q, i) => ({ x: best[i].x * .45 + q.x * .55, y: best[i].y * .45 + q.y * .55, z: best[i].z * .45 + q.z * .55 })));
+    else out.push(l);
+  }
+  prev = out; return out;
+}
+
+// ---------------------------------------------------------------- snow (2D, on top)
+const flakes = Array.from({ length: 220 }, () => ({ x: Math.random() * W, y: Math.random() * H, r: 1.5 + Math.random() * 4.5, v: .6 + Math.random() * 1.8, w: Math.random() * 6 }));
+function snow(g, t) {
+  g.clearRect(0, 0, W, H);
+  for (const f of flakes) {
+    f.y += f.v * (H / 1080); if (f.y > H + 10) { f.y = -10; f.x = Math.random() * W; }
+    const x = f.x + Math.sin(t / 900 + f.w) * 12;
+    g.globalAlpha = .55 + .45 * (f.r / 6); g.fillStyle = '#fff';
+    g.beginPath(); g.arc(x, f.y, f.r * (W / 1920), 0, 7); g.fill();
+  }
+  g.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------- main loop
+// detection runs on a small copy (fast on Android CPU); render + print stay full-res
+let faces = [], lastT = -1, frames = 0, t0 = performance.now(), fps = 0, imgDone = false;
+// the detector sometimes finds the same face twice, or one false face across two touching heads (cheek to cheek):
+// such a false face is wider than the real ones, so of two faces on the same spot the narrower one stays
+function dedupe(fs) {
+  const w = l => Math.hypot(l[454].x - l[234].x, l[454].y - l[234].y);
+  const kept = [];
+  for (const l of [...fs].sort((a, b) => w(a) - w(b)))
+    if (!kept.some(k => Math.hypot(k[1].x - l[1].x, k[1].y - l[1].y) < .45 * Math.max(w(k), w(l)))) kept.push(l);
+  return kept;
+}
+function roles(fs) {
+  // the face nearest the frame centre is Santa, everybody else a reindeer
+  let si = -1, bd = 1e9;
+  fs.forEach((l, i) => { const d = Math.abs(l[1].x - .5) + .3 * Math.abs(l[1].y - .45); if (d < bd) { bd = d; si = i; } });
+  return fs.map((_, i) => i === si ? 'santa' : 'deer');
+}
+function frame(t) {
+  bg.drawImage(src, 0, 0, W, H);
+  if (isVideo && src.currentTime !== lastT) {
+    lastT = src.currentTime;
+    detG.drawImage(src, 0, 0, det.width, det.height);
+    detPix = detG.getImageData(0, 0, det.width, det.height).data;
+    faces = smooth(dedupe(lm.detectForVideo(det, t).faceLandmarks));
+  } else if (!isVideo && !imgDone) {
+    detG.drawImage(src, 0, 0, det.width, det.height);
+    detPix = detG.getImageData(0, 0, det.width, det.height).data;
+    faces = dedupe(lm.detect(src).faceLandmarks); imgDone = true;
+  }
+  const rl = roles(faces);
+  rigs.forEach((rig, i) => {
+    const on = i < faces.length;
+    rig.head.visible = on; rig.nose.visible = on;
+    if (on) place(rig, faces[i], rl[i], t);
+  });
+  renderer.render(scene, cam);
+  snow(fx, t);
+  frames++; if (t - t0 > 1000) { fps = frames * 1000 / (t - t0); frames = 0; t0 = t; }
+  status(`${W}x${H} · faces ${faces.length} · ${fps.toFixed(1)} fps · glasses ${GLASSES_MODE} [${rigs.slice(0, faces.length).map(r => r.dbg).join(' ')}]`);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------------------------------------------------------------- capture (un-mirrored still for print)
+$('snap').onclick = () => {
+  const o = document.createElement('canvas'); o.width = W; o.height = H; const g = o.getContext('2d');
+  g.drawImage($('bg'), 0, 0); g.drawImage($('gl'), 0, 0); g.drawImage($('fx'), 0, 0);
+  $('shotImg').src = o.toDataURL('image/jpeg', .92);
+  $('shot').style.display = 'flex';
+};
+$('again').onclick = () => $('shot').style.display = 'none';
+window.__ready = true;
+</script>
+</body>
+</html>
