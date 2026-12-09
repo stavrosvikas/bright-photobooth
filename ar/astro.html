@@ -22,7 +22,7 @@
 //    "front" layer = clouds + characters in front), 1800x1200 = the 10x15 print. They take turns per pose.
 //  - every face wears assets/astro/helmet.png (helmet + suit, made with GPT Image 2.6 -> Nano Banana 3 edit:
 //    black shoulders/collar; the Bright mark = brand/mark_outline_white.svg printed on the right shoulder).
-//  - the face shows inside the visor (B&W, strong levels) with a glass reflection; everything else is black space.
+//  - the face shows inside the visor (in colour) with a glass reflection; everything else is black space.
 //  - the canvas is already the selfie view (mirrored camera, art the right way round) = exactly what is printed.
 // Same contract as xmas-ar: one canvas inside #wrap, window.__ready; plus __setFrame(i, lock) for the 4 poses.
 import { FaceLandmarker, FilesetResolver } from '../vendor/mp/vision_bundle.mjs';
@@ -117,7 +117,7 @@ function twinkle(t) {
 }
 
 // ---------------------------------------------------------------- one astronaut
-const FACE_FILTER = 'grayscale(1) contrast(1.45) brightness(1.04)';
+const FACE_FILTER = 'contrast(1.08) saturate(1.05)';   // the face stays in colour (user's call)
 function astronaut(p) {
   const k = p.w * VISOR_IN_FACES / VIS.w;   // helmet.png px -> canvas px
   g.save();
