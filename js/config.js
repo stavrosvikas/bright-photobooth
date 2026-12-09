@@ -36,6 +36,9 @@ export default {
 
   // Every style works the same: 4 stills (3-2-1 before each), then the 4 on screen -> ΤΥΠΩΣΕ (4 x 10x15) or ΞΑΝΑ.
   photos: 4,
+  // ΤΥΠΩΜΑΤΑ − N + on the preview: 4 photos -> which / how many print (1..4); single or strip -> copies (1..maxPrints)
+  printsDefault: 1,
+  maxPrints: 4,
   // BRIGHT UNIVERSE ink runs in the browser (OpenCV.js worker). 1 = full 1800x1200 (slow on a small Android),
   // .67 / .5 = faster, upscaled + re-thresholded. ?inkscale=.5 in the URL overrides it for tests.
   inkScale: .5,
