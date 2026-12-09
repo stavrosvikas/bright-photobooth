@@ -1,8 +1,8 @@
 // Bright Collective XMAS photobooth — client (Android kiosk browser, CPU only).
 // Flow: idle/viewfinder -> countdown (1 or 4 poses) -> [processing] -> preview (ΞΑΝΑ / ΤΥΠΩΣΕ) -> printing -> idle.
-import C from './config.js?v=20261209b';
-import * as P from './print.js?v=20261209b';
-import * as SC from './scene.js?v=20261209b';
+import C from './config.js?v=20261209c';
+import * as P from './print.js?v=20261209c';
+import * as SC from './scene.js?v=20261209c';
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -56,6 +56,14 @@ async function startCamera() {
         video: { width: { ideal: C.camera.width }, height: { ideal: C.camera.height }, facingMode: 'user' } });
       video.srcObject = stream; await video.play();
       camRes = `${video.videoWidth}x${video.videoHeight}`;
+      // phones burn bright faces: ask the camera for a little less exposure where it allows it (Chrome Android)
+      try {
+        const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities?.() || {};
+        if (cap.exposureCompensation) {
+          const ev = Math.max(cap.exposureCompensation.min, C.camera.exposureEV ?? -0.7);
+          await tr.applyConstraints({ advanced: [{ exposureCompensation: ev }] });
+        }
+      } catch (e) { console.warn('exposure', e); }
       video.style.display = 'block'; video.classList.add('mirror'); testimg.style.display = 'none';
       return;
     } catch (e) {   // no test photo here: say it and keep trying
