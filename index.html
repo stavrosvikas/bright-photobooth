@@ -6,7 +6,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>Bright Photobooth — XMAS Party</title>
 <link rel="icon" href="assets/brand/mark_outline_white.svg">
-<link rel="stylesheet" href="css/booth.css?v=20261209d">
+<link rel="stylesheet" href="css/booth.css?v=20261209f">
 </head>
 <body>
 <div id="stage">
@@ -75,6 +75,11 @@
     </div>
     <div class="actions">
       <button id="again" class="btn btn-line btn-l">ΞΑΝΑ</button>
+      <div id="count" class="count">
+        <button id="cMinus" class="btn btn-line" aria-label="λιγότερα">−</button>
+        <div class="cval"><b id="cNum">1</b><span class="mono">ΤΥΠΩΜΑΤΑ</span></div>
+        <button id="cPlus" class="btn btn-line" aria-label="περισσότερα">+</button>
+      </div>
       <button id="print" class="btn btn-solid btn-l">ΤΥΠΩΣΕ</button>
     </div>
     <div class="mono corner" id="previewStyle">ΚΛΑΣΙΚΗ</div>
@@ -125,6 +130,6 @@
 
   <div id="toast" class="mono"></div>
 </div>
-<script type="module" src="js/app.js?v=20261209d"></script>
+<script type="module" src="js/app.js?v=20261209f"></script>
 </body>
 </html>

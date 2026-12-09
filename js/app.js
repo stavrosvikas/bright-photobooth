@@ -1,8 +1,8 @@
 // Bright Collective XMAS photobooth — client (Android kiosk browser, CPU only).
 // Flow: idle/viewfinder -> countdown (1 or 4 poses) -> [processing] -> preview (ΞΑΝΑ / ΤΥΠΩΣΕ) -> printing -> idle.
-import C from './config.js?v=20261209d';
-import * as P from './print.js?v=20261209d';
-import * as SC from './scene.js?v=20261209d';
+import C from './config.js?v=20261209f';
+import * as P from './print.js?v=20261209f';
+import * as SC from './scene.js?v=20261209f';
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -260,18 +260,60 @@ function downsized(c, max) {
 
 // ---------------------------------------------------------------- preview
 let idleTimer;
+// ΤΥΠΩΜΑΤΑ − N +: with 4 photos `sel` = which of them print (in pose order); otherwise `count` = copies
+let sel = [], count = 1;
 function preview(r) {
+  if (C.branding?.enabled && !r.branded) {          // logo + wish + date: what is on screen is what prints
+    if (r.canvases) r.canvases = r.canvases.map(c => P.brand(c, 'single'));
+    r.canvas = r.layout === 'four' ? r.canvases[0] : P.brand(r.canvas, r.layout === 'strip' ? 'strip' : 'single');
+    r.branded = true;
+  }
   result = r;
   const four = r.layout === 'four';
   $('frame').classList.toggle('four', four);
-  $('grid4').innerHTML = four ? r.canvases.map(c => `<img src="${c.toDataURL('image/jpeg', .85)}">`).join('') : '';
+  $('grid4').innerHTML = four ? r.canvases.map((c, i) =>
+    `<div class="cell" data-i="${i}"><img src="${c.toDataURL('image/jpeg', .85)}"><div class="tick"></div></div>`).join('') : '';
   if (!four) $('previewImg').src = r.canvas.toDataURL('image/jpeg', .9);
-  $('previewStyle').textContent = r.style.label + (r.layout === 'strip' ? ' · 2 ΛΩΡΙΔΕΣ' : four ? ` · ${r.canvases.length} × 10×15` : ' · 10×15')
-    + (r.style.kind === 'scenes' && SC.inkTimes.length ? ` · INK ${(SC.inkTimes.slice(-4).reduce((a, b) => a + b, 0) / Math.min(4, SC.inkTimes.length) / 1000).toFixed(1)}s/ΦΩΤΟ` : '');
+  const n0 = Math.max(1, Math.min(C.printsDefault || 1, four ? r.canvases.length : C.maxPrints || 4));
+  sel = four ? [...Array(n0).keys()] : [];
+  count = four ? 1 : n0;
+  drawCount();
   drawGuides();
   show('preview');
   armIdle();
 }
+function drawCount() {
+  const r = result, four = r.layout === 'four', n = four ? sel.length : count;
+  const max = four ? r.canvases.length : C.maxPrints || 4;
+  $('cNum').textContent = n;
+  $('cMinus').disabled = n <= 1;
+  $('cPlus').disabled = n >= max;
+  document.querySelectorAll('#grid4 .cell').forEach(el => {
+    const k = sel.indexOf(+el.dataset.i);
+    el.classList.toggle('on', k >= 0); el.classList.toggle('off', k < 0);
+    el.querySelector('.tick').textContent = k >= 0 ? sel.slice().sort((a, b) => a - b).indexOf(+el.dataset.i) + 1 : '';
+  });
+  $('previewStyle').textContent = r.style.label + (r.layout === 'strip' ? ` · ${n} × 2 ΛΩΡΙΔΕΣ` : ` · ${n} × 10×15`)
+    + (r.style.kind === 'scenes' && SC.inkTimes.length ? ` · INK ${(SC.inkTimes.slice(-4).reduce((a, b) => a + b, 0) / Math.min(4, SC.inkTimes.length) / 1000).toFixed(1)}s/ΦΩΤΟ` : '');
+}
+$('cPlus').onclick = () => {
+  if (!result) return;
+  if (result.layout === 'four') { const i = result.canvases.findIndex((_, j) => !sel.includes(j)); if (i >= 0) sel.push(i); }
+  else count = Math.min(C.maxPrints || 4, count + 1);
+  drawCount();
+};
+$('cMinus').onclick = () => {
+  if (!result) return;
+  if (result.layout === 'four') { if (sel.length > 1) sel.pop(); }
+  else count = Math.max(1, count - 1);
+  drawCount();
+};
+$('grid4').onclick = e => {            // tap a photo: add it, or take it out (at least one stays)
+  const cell = e.target.closest('.cell'); if (!cell || !result || result.layout !== 'four') return;
+  const i = +cell.dataset.i, k = sel.indexOf(i);
+  if (k >= 0) { if (sel.length > 1) sel.splice(k, 1); } else sel.push(i);
+  drawCount();
+};
 function drawGuides() {
   $('guides').innerHTML = !S.guides || !result?.layout ? '' : P.brandZones(result.layout).map(z =>
     `<div style="left:${z.x * 100}%;top:${z.y * 100}%;width:${z.w * 100}%;height:${z.h * 100}%">BRANDING<br>(SPIROS)</div>`).join('');
@@ -282,9 +324,12 @@ document.addEventListener('pointerdown', () => { if (screen === 'preview' || scr
 function home() { clearTimeout(idleTimer); result = null; show('idle'); if (style().kind === 'scenes') idleCycle(); }
 
 async function doPrint(r = result, copies = S.copies) {
-  const outs = r.layout === 'four' ? r.canvases : [r.layout === 'strip' ? P.sheet(r.canvas) : r.canvas];
+  const four = r.layout === 'four';
+  const picked = four ? sel.slice().sort((a, b) => a - b) : [0];
+  const outs = four ? picked.map(i => r.canvases[i]) : [r.layout === 'strip' ? P.sheet(r.canvas) : r.canvas];
+  if (!four) copies *= count;           // − N + on a single / strip = copies (operator ΑΝΤΙΤΥΠΑ multiplies)
   const bodies = outs.map((out, i) => ({ image: out.toDataURL('image/jpeg', C.jpegQuality), copies,
-    style: r.layout === 'four' ? `${r.style.id}${i + 1}` : r.style.id, layout: r.layout === 'four' ? 'single' : r.layout }));
+    style: four ? `${r.style.id}${picked[i] + 1}` : r.style.id, layout: four ? 'single' : r.layout }));
   show('printing');
   const bar = $('printBar'); bar.style.transition = 'none'; bar.style.width = '0';
   requestAnimationFrame(() => { bar.style.transition = `width ${C.printScreenMs}ms linear`; bar.style.width = '100%'; });

@@ -38,6 +38,21 @@ body.scenes .uiband { display: block; }
 .scene-next { margin-top: 14px; letter-spacing: .2em; }
 .grid4 { display: none; grid-template-columns: 1fr 1fr; gap: 14px; }
 .grid4 img { width: 570px; height: 380px; display: block; }
+/* how many prints: the photos that will print are bright and numbered, the rest dimmed (tap to swap) */
+.grid4 .cell { position: relative; cursor: pointer; }
+.grid4 .cell img { transition: opacity .2s; }
+.grid4 .cell.off img { opacity: .28; }
+.grid4 .cell.on { outline: 4px solid #fff; outline-offset: -4px; }
+.grid4 .cell .tick { position: absolute; right: 14px; top: 14px; width: 56px; height: 56px; background: #fff; color: #000;
+  font: 900 32px/56px var(--head); text-align: center; }
+.grid4 .cell.off .tick { display: none; }
+#s-preview .actions { gap: 48px; align-items: center; }
+.count { display: flex; align-items: center; gap: 18px; }
+.count .btn { width: 128px; height: 128px; font-size: 72px; line-height: 1; padding: 0; }
+.count .btn:disabled { opacity: .3; }
+.cval { width: 170px; text-align: center; line-height: 1; }
+.cval b { display: block; font: 900 96px/1 var(--head); }
+.cval span { display: block; margin-top: 10px; font-size: 15px; }
 .frame.four { outline: none; }
 .frame.four #previewImg { display: none; }
 .frame.four .grid4 { display: grid; }
