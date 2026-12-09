@@ -10,7 +10,7 @@ self.importScripts('../vendor/opencv.js');
 const FILL_THR = 60, LINE_THR = .0025, FACE_C = 11, FACE_MIN = 90;
 const SMOOTH_PASSES = 2;   // python uses 3; 2 looks the same at print size and saves ~25% on the Android
 const LOCAL_C = 10;
-const PHOTO_CONTRAST = 7, PHOTO_LINE_THR = .003;   // look 'photo': S-curve strength, line sensitivity        // local shadows: darker than the surroundings by this much -> black (faces in strong light)
+const PHOTO_CONTRAST = 5.5, PHOTO_LINE_THR = .003;   // look 'photo': S-curve strength, line sensitivity        // local shadows: darker than the surroundings by this much -> black (faces in strong light)
 let ready = (async () => {
   if (cv instanceof Promise) cv = await cv;
   // the emscripten module is a "thenable" that resolves to itself: never await it, wait for the runtime instead
@@ -232,9 +232,23 @@ function photoScene(frame, maskImg, scale = .5) {
   // people's own light range -> levels (measured small, applied to the full-size photo)
   const gs = new cv.Mat(); cv.cvtColor(small, gs, cv.COLOR_RGB2GRAY);
   const sel = new Uint8Array(N); let cnt = 0; for (let i = 0; i < N; i++) if (m.data[i] > 127) { sel[i] = 1; cnt++; }
+  // exposure from the FACES, not the whole body: a black shirt pulled the middle tone down, the curve then
+  // lifted everything and a lit face burnt to white. Skin -> 0.6 grey; no skin found -> the head (top of the matte)
   let lo = 0, hi = 255, med = 128;
-  if (cnt > 2000) { lo = pct(gs.data, sel, 2); hi = pct(gs.data, sel, 98); med = pct(gs.data, sel, 50); }
-  const r = Math.max(hi - lo, 40), mn = Math.min(.9, Math.max(.1, (med - lo) / r)), gam = Math.log(.5) / Math.log(mn);
+  if (cnt > 2000) {
+    lo = pct(gs.data, sel, 2);
+    const face = new Uint8Array(N); let fc = 0;
+    for (const [fx, fy, fw, fh] of findFaces(small, m))
+      for (let y = fy; y < Math.min(H, fy + fh); y++) for (let x = fx; x < Math.min(W, fx + fw); x++) { const i = y * W + x; if (sel[i]) { face[i] = 1; fc++; } }
+    if (fc < 800) {   // grey / odd light: top 35% of the people
+      let top = H, bot = 0; for (let i = 0; i < N; i++) if (sel[i]) { const y = (i / W) | 0; if (y < top) top = y; if (y > bot) bot = y; }
+      const lim = top + (bot - top) * .35; fc = 0;
+      for (let i = 0; i < N; i++) if (sel[i] && i / W < lim) { face[i] = 1; fc++; }
+    }
+    med = pct(gs.data, face, 50);
+    hi = Math.max(pct(gs.data, face, 99), pct(gs.data, sel, 98));
+  }
+  const r = Math.max(hi - lo, 40), mn = Math.min(.9, Math.max(.1, (med - lo) / r)), gam = Math.log(.6) / Math.log(mn);
   const lut = new Uint8Array(256);
   for (let v = 0; v < 256; v++) {
     const x = Math.pow(Math.min(1, Math.max(0, (v - lo) / r)), gam);
