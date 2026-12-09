@@ -39,6 +39,7 @@ export default {
   // BRIGHT UNIVERSE ink runs in the browser (OpenCV.js worker). 1 = full 1800x1200 (slow on a small Android),
   // .67 / .5 = faster, upscaled + re-thresholded. ?inkscale=.5 in the URL overrides it for tests.
   inkScale: .5,
+  inkLook: 'photo',   // 'photo' = strong B&W photo + ink lines (user 9/12) · 'ink' = full ink with black fills
 
   countdown: 3,            // seconds before a single shot
   poseCountdown: 3,        // seconds before each of the 4 poses

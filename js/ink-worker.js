@@ -9,7 +9,8 @@ self.importScripts('../vendor/opencv.js');
 
 const FILL_THR = 60, LINE_THR = .0025, FACE_C = 11, FACE_MIN = 90;
 const SMOOTH_PASSES = 2;   // python uses 3; 2 looks the same at print size and saves ~25% on the Android
-const LOCAL_C = 10;        // local shadows: darker than the surroundings by this much -> black (faces in strong light)
+const LOCAL_C = 10;
+const PHOTO_CONTRAST = 7, PHOTO_LINE_THR = .003;   // look 'photo': S-curve strength, line sensitivity        // local shadows: darker than the surroundings by this much -> black (faces in strong light)
 let ready = (async () => {
   if (cv instanceof Promise) cv = await cv;
   // the emscripten module is a "thenable" that resolves to itself: never await it, wait for the runtime instead
@@ -218,12 +219,74 @@ function scene(frame, maskImg, scale = 1) {   // scenes.scene (look 'ink'); scal
   return { L: Lo, A: Ao };
 }
 
+// look 'photo' (user, 9/12): strong black & white PHOTO underneath, only the ink LINES on top.
+// The face always reads (no fills that can swallow it) and it is lighter than the full ink.
+function photoScene(frame, maskImg, scale = .5) {
+  const FW = frame.width, FH = frame.height, NF = FW * FH;
+  const W = Math.round(FW * scale), H = Math.round(FH * scale), N = W * H;
+  const rgba = cv.matFromImageData(frame), full = new cv.Mat(); cv.cvtColor(rgba, full, cv.COLOR_RGBA2RGB); rgba.delete();
+  const small = new cv.Mat(); cv.resize(full, small, new cv.Size(W, H), 0, 0, cv.INTER_AREA);
+  const mra = cv.matFromImageData(maskImg), ms = new cv.Mat(); cv.cvtColor(mra, ms, cv.COLOR_RGBA2GRAY); mra.delete();
+  const m = new cv.Mat(); cv.resize(ms, m, new cv.Size(W, H), 0, 0, cv.INTER_CUBIC); ms.delete();
+  cleanMatte(m);
+  // people's own light range -> levels (measured small, applied to the full-size photo)
+  const gs = new cv.Mat(); cv.cvtColor(small, gs, cv.COLOR_RGB2GRAY);
+  const sel = new Uint8Array(N); let cnt = 0; for (let i = 0; i < N; i++) if (m.data[i] > 127) { sel[i] = 1; cnt++; }
+  let lo = 0, hi = 255, med = 128;
+  if (cnt > 2000) { lo = pct(gs.data, sel, 2); hi = pct(gs.data, sel, 98); med = pct(gs.data, sel, 50); }
+  const r = Math.max(hi - lo, 40), mn = Math.min(.9, Math.max(.1, (med - lo) / r)), gam = Math.log(.5) / Math.log(mn);
+  const lut = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) {
+    const x = Math.pow(Math.min(1, Math.max(0, (v - lo) / r)), gam);
+    const y = 1 / (1 + Math.exp(-(x - .5) * PHOTO_CONTRAST));          // strong S-curve: deep blacks, clean whites
+    const y0 = 1 / (1 + Math.exp(PHOTO_CONTRAST * .5)), y1 = 1 / (1 + Math.exp(-PHOTO_CONTRAST * .5));
+    lut[v] = Math.round((y - y0) / (y1 - y0) * 255);
+  }
+  // lines (half size): XDoG on the smoothed gray
+  const clahe = new cv.CLAHE(2.0, S(8)); const gc = new cv.Mat(); clahe.apply(gs, gc); clahe.delete();
+  const sm = new cv.Mat(); cv.bilateralFilter(gc, sm, 7, 40, 7); gc.delete();
+  const f = new cv.Mat(); sm.convertTo(f, cv.CV_32F, 1 / 255); sm.delete();
+  const g1 = new cv.Mat(), g2 = new cv.Mat();
+  cv.GaussianBlur(f, g1, S(0), 1.0, 1.0); cv.GaussianBlur(f, g2, S(0), 1.6, 1.6); f.delete();
+  const lines = new cv.Mat(H, W, cv.CV_8U);
+  for (let i = 0; i < N; i++) lines.data[i] = sel[i] && g1.data32F[i] - .985 * g2.data32F[i] < -PHOTO_LINE_THR ? 1 : 0;
+  g1.delete(); g2.delete();
+  dropSmall(lines, 12);
+  // silhouette contour
+  const hm = new cv.Mat(H, W, cv.CV_8U); for (let i = 0; i < N; i++) hm.data[i] = sel[i];
+  const edge = new cv.Mat(); let k = ellipse(5); cv.morphologyEx(hm, edge, cv.MORPH_GRADIENT, k); k.delete();
+  for (let i = 0; i < N; i++) lines.data[i] = lines.data[i] || edge.data[i] ? 255 : 0;
+  edge.delete();
+  // white sticker halo + black ring
+  const halo = new cv.Mat(), ring = new cv.Mat();
+  k = ellipse(27); cv.dilate(hm, halo, k); k.delete();
+  k = ellipse(7); cv.dilate(halo, ring, k); k.delete(); hm.delete();
+  for (let i = 0; i < N; i++) { halo.data[i] *= 255; ring.data[i] *= 255; }
+  cv.GaussianBlur(m, m, S(0), 2, 2);
+  // everything up to print size
+  const up = (mat, interp) => { const o = new cv.Mat(); cv.resize(mat, o, new cv.Size(FW, FH), 0, 0, interp); mat.delete(); return o; };
+  const LN = up(lines, cv.INTER_LINEAR), HA = up(halo, cv.INTER_LINEAR), RI = up(ring, cv.INTER_LINEAR), MM = up(m, cv.INTER_LINEAR);
+  const gf = new cv.Mat(); cv.cvtColor(full, gf, cv.COLOR_RGB2GRAY); full.delete(); small.delete(); gs.delete();
+  const Lo = new Uint8ClampedArray(NF), Ao = new Uint8ClampedArray(NF);
+  const ln = LN.data, ha = HA.data, ri = RI.data, mm = MM.data, gd = gf.data;
+  for (let i = 0; i < NF; i++) {
+    const lw = ln[i] > 110 ? Math.min(1, (ln[i] - 110) / 60) : 0;          // anti-aliased line coverage
+    const person = lut[gd[i]] * (1 - lw);
+    const a = mm[i] / 255;
+    const outside = ha[i] > 127 ? 255 : 0, oa = Math.max(ha[i], ri[i]) / 255;
+    Lo[i] = outside * (1 - a) + person * a;
+    Ao[i] = Math.max(oa, a) * 255;
+  }
+  [LN, HA, RI, MM, gf].forEach(x => x.delete());
+  return { L: Lo, A: Ao };
+}
+
 self.onmessage = async e => {
-  const { id, frame, mask, scale } = e.data;
+  const { id, frame, mask, scale, look } = e.data;
   try {
     await ready;
     const t0 = performance.now();
-    const { L, A } = scene(frame, mask, scale || 1);
+    const { L, A } = look === 'ink' ? scene(frame, mask, scale || 1) : photoScene(frame, mask, scale || .5);
     self.postMessage({ id, L, A, ms: Math.round(performance.now() - t0) }, [L.buffer, A.buffer]);
   } catch (err) {
     self.postMessage({ id, error: String(err && err.message || err) });
