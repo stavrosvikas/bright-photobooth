@@ -1,8 +1,8 @@
 // Bright Collective XMAS photobooth — client (Android kiosk browser, CPU only).
 // Flow: idle/viewfinder -> countdown (1 or 4 poses) -> [processing] -> preview (ΞΑΝΑ / ΤΥΠΩΣΕ) -> printing -> idle.
-import C from './config.js';
-import * as P from './print.js';
-import * as SC from './scene.js';
+import C from './config.js?v=20261209b';
+import * as P from './print.js?v=20261209b';
+import * as SC from './scene.js?v=20261209b';
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));

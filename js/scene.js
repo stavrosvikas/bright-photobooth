@@ -1,7 +1,7 @@
 // BRIGHT ΣΚΗΝΕΣ — live: the people (any number) cut out on the tablet (MediaPipe selfie segmenter, CPU/WASM,
 // files in vendor/mp, works offline) and drawn BETWEEN the designed back and front layers.
 // What is on screen is what prints: capture() returns the same mirrored, lifted 3:2 frame + matte the live view used.
-import C from './config.js';
+import C from './config.js?v=20261209b';
 
 const W = 960, H = 640;            // live drawing size (3:2); print is 1800x1200
 const MW = 384, MH = 256;          // live matte size
@@ -117,7 +117,7 @@ export const inkTimes = [];   // ms per still (shown on the preview while we tun
 const pending = new Map();
 export function inkWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL('ink-worker.js', import.meta.url));
+  worker = new Worker(new URL('ink-worker.js?v=20261209b', import.meta.url));
   worker.onmessage = e => {
     const d = e.data; if (d.id == null) return;
     const p = pending.get(d.id); pending.delete(d.id);
@@ -130,7 +130,7 @@ function inkScene(cap) {
   const frame = cap.frame.getContext('2d').getImageData(0, 0, W, H);
   const mask = cap.mask.getContext('2d').getImageData(0, 0, cap.mask.width, cap.mask.height);
   const scale = +(new URLSearchParams(location.search).get('inkscale') || C.inkScale || 1);
-  return new Promise((ok, no) => { pending.set(id, { ok, no }); inkWorker().postMessage({ id, frame, mask, scale }); }).then(d => {
+  return new Promise((ok, no) => { pending.set(id, { ok, no }); inkWorker().postMessage({ id, frame, mask, scale, look: C.inkLook || 'photo' }); }).then(d => {
     console.info(`ink ${d.ms} ms`); inkTimes.push(d.ms);
     const px = new ImageData(W, H), o = px.data;
     for (let i = 0, j = 0; i < d.L.length; i++, j += 4) { o[j] = o[j + 1] = o[j + 2] = d.L[i]; o[j + 3] = d.A[i]; }
