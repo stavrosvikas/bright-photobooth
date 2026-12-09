@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bright — Αστροναύτης AR</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #wrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  #cv { width: 100%; height: 100%; display: block; }
+  #status { position: fixed; left: 8px; bottom: 6px; color: #666; font: 12px monospace; }
+  video { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="cv"></canvas></div>
+<video id="vid" playsinline muted></video>
+<div id="status">…</div>
+<script type="module">
+// Bright ASTRONAUT AR.
+//  - frame: the user's two artboards of templates/astronaytis.ai (BACKGROUND layer = black + stars behind,
+//    "front" layer = clouds + characters in front), 1800x1200 = the 10x15 print. They take turns per pose.
+//  - every face wears assets/astro/helmet.png (helmet + suit, made with GPT Image 2.6 -> Nano Banana 3 edit:
+//    black shoulders/collar; the Bright mark = brand/mark_outline_white.svg printed on the right shoulder).
+//  - the face shows inside the visor (B&W, strong levels) with a glass reflection; everything else is black space.
+//  - the canvas is already the selfie view (mirrored camera, art the right way round) = exactly what is printed.
+// Same contract as xmas-ar: one canvas inside #wrap, window.__ready; plus __setFrame(i, lock) for the 4 poses.
+import { FaceLandmarker, FilesetResolver } from '../vendor/mp/vision_bundle.mjs';
+
+const Q = new URLSearchParams(location.search);
+const TEST_IMG = Q.get('img');
+const $ = id => document.getElementById(id);
+const status = t => $('status').textContent = t;
+const W = 1800, H = 1200;
+
+// ---------------------------------------------------------------- source
+let src, SW, SH, isVideo = !TEST_IMG;
+if (TEST_IMG) {
+  src = new Image(); src.src = TEST_IMG; await src.decode();
+  SW = src.naturalWidth; SH = src.naturalHeight;
+} else {
+  src = $('vid');
+  src.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: 'user' }, audio: false });
+  await src.play();
+  SW = src.videoWidth; SH = src.videoHeight;
+}
+const cv = $('cv'); cv.width = W; cv.height = H;
+const g = cv.getContext('2d');
+function fit() {
+  const s = Math.min(innerWidth / W, innerHeight / H);
+  $('wrap').style.width = W * s + 'px'; $('wrap').style.height = H * s + 'px';
+}
+fit(); addEventListener('resize', fit);
+// the camera, mirrored (selfie) and cover-cropped to 3:2: all face maths happen in this space
+const cam = document.createElement('canvas'); cam.width = W; cam.height = H;
+const cg = cam.getContext('2d');
+function drawCam() {
+  const s = Math.max(W / SW, H / SH), w = SW * s, h = SH * s;
+  cg.setTransform(-1, 0, 0, 1, W, 0);
+  cg.drawImage(src, (W - w) / 2, (H - h) / 2, w, h);
+  cg.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+// ---------------------------------------------------------------- art
+const load = f => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = '../assets/astro/' + f; });
+const [HELMET, B1, F1, B2, F2, ...SPARK] = await Promise.all(['helmet.png', 'frame1_back.png', 'frame1_front.png', 'frame2_back.png', 'frame2_front.png',
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => `sparkle_0${i}.png`)].map(load));
+const FRAMES = [[B1, F1], [B2, F2]];
+// visor opening inside helmet.png (1817x2272), measured: ellipse centre + axes
+const VIS = { x: 908, y: 763, w: 884, h: 936 };
+const VISOR_IN_FACES = 1.42;   // visor width in face widths (cheek to cheek): face + a little room, like a real helmet
+
+// ---------------------------------------------------------------- face model
+status('loading face model…');
+const files = await FilesetResolver.forVisionTasks(new URL('../vendor/mp/wasm', location.href).href);
+const lm = await FaceLandmarker.createFromOptions(files, {
+  baseOptions: { modelAssetPath: new URL('../vendor/mp/face_landmarker.task', location.href).href, delegate: 'CPU' },
+  runningMode: isVideo ? 'VIDEO' : 'IMAGE', numFaces: 6,
+  minFaceDetectionConfidence: .45, minFacePresenceConfidence: .45, minTrackingConfidence: .45,
+});
+const det = document.createElement('canvas'); det.width = 720; det.height = 480;
+const detG = det.getContext('2d');
+
+function pose(l) {   // centre, width, roll in canvas pixels
+  const a = l[234], b = l[454], top = l[10], chin = l[152];
+  const w = Math.hypot((b.x - a.x) * W, (b.y - a.y) * H);
+  const roll = Math.atan2((b.y - a.y) * H, (b.x - a.x) * W);
+  return { x: (top.x + chin.x) / 2 * W, y: (top.y * .52 + chin.y * .48) * H, w, roll };
+}
+function dedupe(ps) {
+  const out = [];
+  for (const p of ps.sort((a, b) => a.w - b.w)) if (!out.some(q => Math.hypot(p.x - q.x, p.y - q.y) < .45 * Math.max(p.w, q.w))) out.push(p);
+  return out;
+}
+let tracks = [];
+function smooth(ps) {
+  const next = ps.map(p => {
+    let best = null, bd = 1e9;
+    for (const t of tracks) { const d = Math.hypot(p.x - t.x, p.y - t.y); if (d < bd && d < p.w) { bd = d; best = t; } }
+    if (!best) return { ...p };
+    const k = .5, dr = Math.atan2(Math.sin(p.roll - best.roll), Math.cos(p.roll - best.roll));
+    return { x: best.x + (p.x - best.x) * k, y: best.y + (p.y - best.y) * k, w: best.w + (p.w - best.w) * k, roll: best.roll + dr * k };
+  });
+  tracks = next; return next;
+}
+
+// ---------------------------------------------------------------- twinkling stars over the artboard's own (user's sparkles only)
+const R = (a, b) => a + Math.random() * (b - a);
+const stars = Array.from({ length: 22 }, () => ({ im: SPARK[Math.floor(Math.random() * SPARK.length)], x: R(0, W), y: R(0, H * .8),
+  s: R(.07, .16), ph: R(0, 6.3), sp: R(.6, 1.5) }));
+function twinkle(t) {
+  for (const s of stars) {
+    const tw = .5 + .5 * Math.sin(t / 1000 * s.sp * 2 + s.ph), w = s.im.width * s.s * (.7 + .3 * tw), h = s.im.height * s.s * (.7 + .3 * tw);
+    g.globalAlpha = .25 + .75 * tw; g.drawImage(s.im, s.x - w / 2, s.y - h / 2, w, h);
+  }
+  g.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------- one astronaut
+const FACE_FILTER = 'grayscale(1) contrast(1.45) brightness(1.04)';
+function astronaut(p) {
+  const k = p.w * VISOR_IN_FACES / VIS.w;   // helmet.png px -> canvas px
+  g.save();
+  g.translate(p.x, p.y); g.rotate(p.roll); g.scale(k, k); g.translate(-VIS.x, -VIS.y);
+  // 1. the face: camera pixels where they are, clipped to the visor
+  g.save();
+  g.beginPath(); g.ellipse(VIS.x, VIS.y, VIS.w / 2 + 6, VIS.h / 2 + 6, 0, 0, Math.PI * 2); g.clip();
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.filter = FACE_FILTER; g.drawImage(cam, 0, 0); g.filter = 'none'; g.restore();
+  // 2. visor glass: darker rim, a cool tint, a curved highlight top-left, a thin one bottom-right
+  const rg = g.createRadialGradient(VIS.x, VIS.y - 60, VIS.w * .2, VIS.x, VIS.y, VIS.w * .56);
+  rg.addColorStop(0, 'rgba(0,0,0,0)'); rg.addColorStop(.75, 'rgba(0,0,0,.08)'); rg.addColorStop(1, 'rgba(0,0,0,.55)');
+  g.fillStyle = rg; g.fillRect(VIS.x - VIS.w, VIS.y - VIS.h, VIS.w * 2, VIS.h * 2);
+  g.globalCompositeOperation = 'screen';
+  g.fillStyle = 'rgba(120,135,150,.10)'; g.fillRect(VIS.x - VIS.w, VIS.y - VIS.h, VIS.w * 2, VIS.h * 2);
+  const hl = g.createLinearGradient(VIS.x - VIS.w * .45, VIS.y - VIS.h * .45, VIS.x - VIS.w * .1, VIS.y - VIS.h * .1);
+  hl.addColorStop(0, 'rgba(255,255,255,.55)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = hl;
+  g.beginPath(); g.ellipse(VIS.x - VIS.w * .16, VIS.y - VIS.h * .2, VIS.w * .36, VIS.h * .3, -.6, Math.PI * 1.02, Math.PI * 1.62); g.ellipse(VIS.x - VIS.w * .1, VIS.y - VIS.h * .14, VIS.w * .33, VIS.h * .27, -.6, Math.PI * 1.62, Math.PI * 1.02, true); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.28)'; g.lineWidth = 10; g.lineCap = 'round';
+  g.beginPath(); g.ellipse(VIS.x, VIS.y, VIS.w * .43, VIS.h * .43, 0, Math.PI * .12, Math.PI * .32); g.stroke();
+  g.restore();
+  // 3. helmet + suit on top
+  g.drawImage(HELMET, 0, 0);
+  g.restore();
+}
+
+// ---------------------------------------------------------------- frame per pose
+let fi = 0, locked = false, cycleT0 = performance.now();
+window.__setFrame = (i, lock = true) => { fi = ((i % FRAMES.length) + FRAMES.length) % FRAMES.length; locked = lock; cycleT0 = performance.now(); render(cycleT0); };
+window.__unlockFrame = () => { locked = false; };
+
+// ---------------------------------------------------------------- loop
+let faces = [], lastT = -1, imgDone = false, fps = 0, n = 0, t0 = performance.now();
+function frame(t) {
+  drawCam();
+  if (isVideo && src.currentTime !== lastT) {
+    lastT = src.currentTime;
+    detG.drawImage(cam, 0, 0, det.width, det.height);
+    faces = smooth(dedupe(lm.detectForVideo(det, t).faceLandmarks.map(pose)));
+  } else if (!isVideo && !imgDone) {
+    faces = dedupe(lm.detect(cam).faceLandmarks.map(pose)); imgDone = true;
+  }
+  if (!locked && t - cycleT0 > 3500) { fi = (fi + 1) % FRAMES.length; cycleT0 = t; }   // idle: show both frames
+  render(t);
+  n++; if (t - t0 > 1000) { fps = n * 1000 / (t - t0); n = 0; t0 = t; }
+  status(`${W}x${H} · faces ${faces.length} · ${fps.toFixed(1)} fps · frame ${fi + 1}`);
+  requestAnimationFrame(frame);
+}
+function render(t) {   // also called right away when the frame changes, so a still never shows the old one
+  const [back, front] = FRAMES[fi];
+  g.drawImage(back, 0, 0, W, H);
+  twinkle(t);
+  [...faces].sort((a, b) => a.w - b.w).forEach(astronaut);   // the nearest astronaut on top
+  g.drawImage(front, 0, 0, W, H);
+  window.__faces = faces;
+}
+requestAnimationFrame(frame);
+window.__ready = true;
+</script>
+</body>
+</html>

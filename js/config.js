@@ -3,12 +3,13 @@ export default {
   // '' = same server that serves this page (booth_server.py). Set e.g. 'http://192.168.1.20:8787' if split.
   server: '',
 
-  // The menu: only these three. (The other filters — ΑΣΠΡΟΜΑΥΡΗ, 4 ΠΟΖΕΣ, BRIGHT TOON, ΓΙΝΕ ΑΣΤΕΡΙ, UFO ΛΩΡΙΔΑ,
+  // The menu. (The other filters — ΑΣΠΡΟΜΑΥΡΗ, 4 ΠΟΖΕΣ, BRIGHT TOON, ΓΙΝΕ ΑΣΤΕΡΙ, UFO ΛΩΡΙΔΑ,
   // ΝΥΧΤΕΡΙΝΟ — still work in the server; put a line from `moreStyles` back here to show one again.)
   styles: [
     { id: 'classic', label: 'ΚΛΑΣΙΚΗ',         tag: '4 ΠΟΖΕΣ · 4 ΦΩΤΟ',  shots: 4, kind: 'photo' },
     { id: 'scenes',  label: 'BRIGHT UNIVERSE', tag: '4 ΠΟΖΕΣ · 4 ΦΩΤΟ',  shots: 4, kind: 'scenes' },
     { id: 'xmas',    label: 'XMAS',            tag: '4 ΠΟΖΕΣ · 4 ΦΩΤΟ',  shots: 4, kind: 'ar' },
+    { id: 'astro',   label: 'ΑΣΤΡΟΝΑΥΤΗΣ',     tag: '4 ΠΟΖΕΣ · 4 ΦΩΤΟ',  shots: 4, kind: 'ar', ar: 'ar/astro.html', frames: 2 },
   ],
   moreStyles: [
     { id: 'bw',      label: 'ΑΣΠΡΟ\u00adΜΑΥΡΗ', tag: '10×15',            shots: 1, kind: 'photo', bw: true },
