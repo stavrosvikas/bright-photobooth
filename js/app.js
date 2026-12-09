@@ -84,7 +84,7 @@ async function setStyleSource() {
   if (wantAr) {
     stopCamera(); video.style.display = testimg.style.display = 'none';
     ar.style.display = 'block';
-    const url = C.xmasAr + (S.source === 'test' ? '?img=' + encodeURIComponent(C.xmasArTestImage) : '');
+    const url = (st.ar || C.xmasAr) + (S.source === 'test' ? '?img=' + encodeURIComponent(C.xmasArTestImage) : '');
     if (ar.dataset.url !== url) { arReady = false; ar.dataset.url = url; ar.src = url; }
     if (!arReady) { document.body.classList.add('ar-loading'); waitAr(); }
   } else {
@@ -118,7 +118,7 @@ async function waitAr() {
     if (!arReady) await sleep(200);
   }
   document.body.classList.remove('ar-loading');
-  if (!arReady) toast('ΤΟ XMAS AR ΔΕΝ ΦΟΡΤΩΣΕ');
+  if (!arReady) toast('ΤΟ AR ΔΕΝ ΦΟΡΤΩΣΕ');
 }
 
 /** One frame at native resolution, un-mirrored (what gets printed). */
@@ -173,7 +173,7 @@ async function countdown(n, pose) {
 async function shoot() {
   if (busy) return;
   const st = style();
-  if (st.kind === 'ar' && !arReady) return toast('ΠΕΡΙΜΕΝΕ ΝΑ ΦΟΡΤΩΣΕΙ ΤΟ XMAS AR');
+  if (st.kind === 'ar' && !arReady) return toast('ΠΕΡΙΜΕΝΕ ΝΑ ΦΟΡΤΩΣΕΙ ΤΟ AR');
   if (st.kind !== 'ar' && !stream && !usingTest) return toast('ΔΕΝ ΒΡΙΣΚΩ ΚΑΜΕΡΑ — ΦΩΝΑΞΕ ΤΟΝ OPERATOR');
   if (st.kind === 'scenes' && !SC.ready()) return toast('ΠΕΡΙΜΕΝΕ ΝΑ ΦΟΡΤΩΣΟΥΝ ΟΙ ΣΚΗΝΕΣ');
   busy = true;
@@ -183,10 +183,12 @@ async function shoot() {
       clearInterval(cycleT);
       for (let p = 1; p <= 4; p++) {
         if (st.kind === 'scenes') SC.setScene(C.scenes[(p - 1) % C.scenes.length]);
-        $('sceneNext').textContent = p < 4 ? (st.kind === 'scenes' ? 'ΜΕΤΑ: ΑΛΛΗ ΣΚΗΝΗ' : 'ΜΕΤΑ: ΑΛΛΑΞΕ ΠΟΖΑ') : 'ΤΕΛΕΥΤΑΙΑ!';
+        if (st.frames) ar.contentWindow.__setFrame?.(p - 1);   // AR with several frames: a new one per pose
+        $('sceneNext').textContent = p < 4 ? (st.kind === 'scenes' || st.frames ? 'ΜΕΤΑ: ΑΛΛΗ ΣΚΗΝΗ' : 'ΜΕΤΑ: ΑΛΛΑΞΕ ΠΟΖΑ') : 'ΤΕΛΕΥΤΑΙΑ!';
         frames.push(await countdown(p === 1 ? C.countdown : C.poseCountdown, p)); await sleep(C.betweenPoses);
       }
       $('sceneNext').textContent = '';
+      if (st.frames) ar.contentWindow.__unlockFrame?.();
     } else if (st.shots === 4) {
       for (let p = 1; p <= 4; p++) { frames.push(await countdown(p === 1 ? C.countdown : C.poseCountdown, p)); await sleep(C.betweenPoses); }
     } else {

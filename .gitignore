@@ -6,3 +6,5 @@ __pycache__/
 *.pyc
 .DS_Store
 Thumbs.db
+# generation sources / checks for the astronaut assets
+assets/astro/src/

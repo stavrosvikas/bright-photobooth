@@ -79,7 +79,7 @@ body.nolive #live { visibility: hidden; }
 .spark.s1 { right: 110px; top: 70px; width: 46px; }
 .spark.s2 { right: 190px; top: 150px; width: 24px; }
 .picker { position: absolute; left: 72px; right: 72px; bottom: 214px; }
-.chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 22px; }
+.chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 22px; }
 .chip { height: 104px; border: 2px solid #fff; background: #0009; color: #fff; text-align: left; padding: 14px 13px;
   display: flex; flex-direction: column; justify-content: space-between; cursor: pointer; border-radius: 0; font-family: var(--head); }
 .chip b { font: 900 20px/1.05 var(--head); hyphens: manual; }
