@@ -231,13 +231,8 @@ async function buildScenes(st, caps) {
   show('wait'); $('waitStyle').textContent = st.label;
   const bar = $('waitBar'); bar.style.width = '4%';
   const canvases = [];
-  for (const [i, c] of caps.entries()) {   // ink look on the server; if it fails, the live look is printed
-    try {
-      const r = await fetch(API + '/api/filter', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ style: 'scene', bg: c.bg, image: c.frame.toDataURL('image/jpeg', .92), mask: c.mask.toDataURL('image/png') }) });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
-      canvases.push(P.fitSingle(await createImageBitmap(await r.blob())));
-    } catch (e) { console.warn('scene filter failed, using live look', e); canvases.push(c.look); }
+  for (const [i, c] of caps.entries()) {   // ink look, made in the browser (worker) while they posed; live look if it fails
+    canvases.push(P.fitSingle(await c.inked));
     bar.style.width = (i + 1) / caps.length * 100 + '%';
   }
   await sleep(250);
@@ -263,7 +258,8 @@ function preview(r) {
   $('frame').classList.toggle('four', four);
   $('grid4').innerHTML = four ? r.canvases.map(c => `<img src="${c.toDataURL('image/jpeg', .85)}">`).join('') : '';
   if (!four) $('previewImg').src = r.canvas.toDataURL('image/jpeg', .9);
-  $('previewStyle').textContent = r.style.label + (r.layout === 'strip' ? ' · 2 ΛΩΡΙΔΕΣ' : four ? ` · ${r.canvases.length} × 10×15` : ' · 10×15');
+  $('previewStyle').textContent = r.style.label + (r.layout === 'strip' ? ' · 2 ΛΩΡΙΔΕΣ' : four ? ` · ${r.canvases.length} × 10×15` : ' · 10×15')
+    + (r.style.kind === 'scenes' && SC.inkTimes.length ? ` · INK ${(SC.inkTimes.slice(-4).reduce((a, b) => a + b, 0) / Math.min(4, SC.inkTimes.length) / 1000).toFixed(1)}s/ΦΩΤΟ` : '');
   drawGuides();
   show('preview');
   armIdle();
