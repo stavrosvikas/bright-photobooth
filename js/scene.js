@@ -11,6 +11,7 @@ const off = (w, h) => Object.assign(document.createElement('canvas'), { width: w
 const small = off(MW, MH), mask = off(MW, MH), person = off(W, H), sil = off(W, H);
 
 export async function init() {
+  inkWorker();   // OpenCV.js (10 MB) starts loading now, not at the first photo
   if (seg) return seg;
   return loading ??= (async () => {
     const base = new URL(C.segmenter, location.href).href;   // works on the booth server and on GitHub Pages
@@ -105,7 +106,39 @@ export function capture() {
   const mid = off(768, 512); mid.getContext('2d').drawImage(frame, 0, 0, 768, 512);
   const m = matte(mid, off(768, 512), true);
   const look = off(fw, fh); compose(look.getContext('2d'), frame, m, imgs[cur.bg], fw, fh, true);
-  return { frame, mask: maskOnly(m), look, bg: cur.bg };
+  const cap = { frame, mask: maskOnly(m), look, bg: cur.bg };
+  cap.inked = inkScene(cap).catch(e => { console.warn('ink failed, using the live look', e); return look; });   // starts now, runs while they pose
+  return cap;
+}
+
+// ---------------------------------------------------------------- the ink look, in a worker (no server on the booth)
+let worker, wid = 0;
+export const inkTimes = [];   // ms per still (shown on the preview while we tune it for the booth's Android)
+const pending = new Map();
+export function inkWorker() {
+  if (worker) return worker;
+  worker = new Worker(new URL('ink-worker.js', import.meta.url));
+  worker.onmessage = e => {
+    const d = e.data; if (d.id == null) return;
+    const p = pending.get(d.id); pending.delete(d.id);
+    if (p) d.error ? p.no(new Error(d.error)) : p.ok(d);
+  };
+  return worker;
+}
+function inkScene(cap) {
+  const id = ++wid, W = cap.frame.width, H = cap.frame.height;
+  const frame = cap.frame.getContext('2d').getImageData(0, 0, W, H);
+  const mask = cap.mask.getContext('2d').getImageData(0, 0, cap.mask.width, cap.mask.height);
+  const scale = +(new URLSearchParams(location.search).get('inkscale') || C.inkScale || 1);
+  return new Promise((ok, no) => { pending.set(id, { ok, no }); inkWorker().postMessage({ id, frame, mask, scale }); }).then(d => {
+    console.info(`ink ${d.ms} ms`); inkTimes.push(d.ms);
+    const px = new ImageData(W, H), o = px.data;
+    for (let i = 0, j = 0; i < d.L.length; i++, j += 4) { o[j] = o[j + 1] = o[j + 2] = d.L[i]; o[j + 3] = d.A[i]; }
+    const person = off(W, H); person.getContext('2d').putImageData(px, 0, 0);
+    const out = off(W, H), g = out.getContext('2d'), Lr = imgs[cap.bg];
+    g.drawImage(Lr.back, 0, 0, W, H); g.drawImage(person, 0, 0); g.drawImage(Lr.front, 0, 0, W, H);
+    return out;
+  });
 }
 function maskOnly(m) {  // alpha -> gray (what the server reads)
   const o = off(m.width, m.height), g = o.getContext('2d');
