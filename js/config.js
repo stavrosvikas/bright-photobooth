@@ -39,6 +39,15 @@ export default {
   // ΤΥΠΩΜΑΤΑ − N + on the preview: 4 photos -> which / how many print (1..4); single or strip -> copies (1..maxPrints)
   printsDefault: 1,
   maxPrints: 4,
+
+  // Small Bright branding on every print (and on the preview): logo, the wish of the 2026 card, the date.
+  // single 10x15: logo bottom left, wish + date bottom right · strip: the empty end zone of each strip.
+  branding: {
+    enabled: true,
+    logo: 'assets/brand/logo_tbc_white.svg',
+    wish: ['Cheers to a', 'BRIGHTER NEW YEAR'],   // [light part, bold part], drawn on one line
+    date: true,
+  },
   // BRIGHT UNIVERSE ink runs in the browser (OpenCV.js worker). 1 = full 1800x1200 (slow on a small Android),
   // .67 / .5 = faster, upscaled + re-thresholded. ?inkscale=.5 in the URL overrides it for tests.
   inkScale: .5,

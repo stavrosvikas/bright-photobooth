@@ -1,8 +1,8 @@
 // Bright Collective XMAS photobooth — client (Android kiosk browser, CPU only).
 // Flow: idle/viewfinder -> countdown (1 or 4 poses) -> [processing] -> preview (ΞΑΝΑ / ΤΥΠΩΣΕ) -> printing -> idle.
-import C from './config.js?v=20261209e';
-import * as P from './print.js?v=20261209e';
-import * as SC from './scene.js?v=20261209e';
+import C from './config.js?v=20261209f';
+import * as P from './print.js?v=20261209f';
+import * as SC from './scene.js?v=20261209f';
 
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -263,6 +263,11 @@ let idleTimer;
 // ΤΥΠΩΜΑΤΑ − N +: with 4 photos `sel` = which of them print (in pose order); otherwise `count` = copies
 let sel = [], count = 1;
 function preview(r) {
+  if (C.branding?.enabled && !r.branded) {          // logo + wish + date: what is on screen is what prints
+    if (r.canvases) r.canvases = r.canvases.map(c => P.brand(c, 'single'));
+    r.canvas = r.layout === 'four' ? r.canvases[0] : P.brand(r.canvas, r.layout === 'strip' ? 'strip' : 'single');
+    r.branded = true;
+  }
   result = r;
   const four = r.layout === 'four';
   $('frame').classList.toggle('four', four);

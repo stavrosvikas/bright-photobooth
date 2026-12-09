@@ -1,5 +1,5 @@
 // Print compositions: 10x15 single (1800x1200) and the strip sheet (two 4-pose strips on one 10x15).
-import C from './config.js?v=20261209e';
+import C from './config.js?v=20261209f';
 
 const P = C.print;
 export const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -65,4 +65,50 @@ export function brandZones(layout) {
     : [{ x: 0, y: 0.82, w: 1, h: 0.18, overlay: true }];
   const { fh, pad, brand } = P.strip, H = fh * 4 + pad * 5 + brand;
   return [{ x: 0, y: (H - brand) / H, w: 1, h: brand / H }];
+}
+
+// ---------------------------------------------------------------- branding (small, on top of the finished print)
+const B = C.branding || {};
+const logo = new Image();
+if (B.enabled && B.logo) logo.src = B.logo;
+if (document.fonts?.load) ['900', '500'].forEach(w => document.fonts.load(`${w} 20px "Ginto Nord"`).catch(() => {}));
+const head = (w, px) => `${w} ${px}px "Ginto Nord", system-ui, sans-serif`;
+const mono = px => `500 ${px}px "Diatype Mono", ui-monospace, monospace`;
+const today = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`; };
+
+/** The wish on one line, light part + bold part, right- or centre-aligned at x, shrunk to fit maxW. */
+function wishLine(g, x, y, px, align, maxW) {
+  const [light = '', bold = ''] = B.wish || [];
+  if (!light && !bold) return;
+  const first = bold ? light + ' ' : light;
+  g.font = head(500, px); const a = g.measureText(first).width;
+  g.font = head(900, px); const b = g.measureText(bold).width;
+  const k = Math.min(1, maxW / (a + b)), x0 = align === 'right' ? x - (a + b) * k : x - (a + b) * k / 2;
+  g.textAlign = 'left';
+  g.font = head(500, px * k); g.fillText(first, x0, y);
+  g.font = head(900, px * k); g.fillText(bold, x0 + a * k, y);
+}
+
+/** A copy of a finished print with the branding. layout: 'single' (10x15) or 'strip' (one vertical strip). */
+export function brand(src, layout) {
+  if (!B.enabled) return src;
+  const c = canvas(src.width, src.height), g = c.getContext('2d');
+  g.drawImage(src, 0, 0);
+  g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
+  const hasLogo = logo.complete && logo.naturalWidth > 0;
+  if (layout === 'strip') {                      // the empty zone at the bottom of the strip
+    const W = c.width, y0 = c.height - P.strip.brand, cx = W / 2;
+    if (hasLogo) { const lh = 40, lw = lh * logo.naturalWidth / logo.naturalHeight; g.drawImage(logo, cx - lw / 2, y0 + 22, lw, lh); }
+    wishLine(g, cx, y0 + 98, 24, 'center', W - 80);
+    if (B.date) { g.globalAlpha = .75; g.font = mono(16); g.textAlign = 'center'; g.fillText(today(), cx, y0 + 128); g.globalAlpha = 1; }
+    return c;
+  }
+  const W = c.width, H = c.height, k = H / 1200, m = 56 * k, base = H - 44 * k;
+  const gr = g.createLinearGradient(0, H * .84, 0, H);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.55)');
+  g.fillStyle = gr; g.fillRect(0, H * .84, W, H * .16); g.fillStyle = '#fff';
+  if (hasLogo) { const lh = 54 * k, lw = lh * logo.naturalWidth / logo.naturalHeight; g.drawImage(logo, m, base - lh, lw, lh); }
+  wishLine(g, W - m, base - (B.date ? 30 * k : 0), 26 * k, 'right', W * .45);
+  if (B.date) { g.globalAlpha = .75; g.font = mono(18 * k); g.textAlign = 'right'; g.fillText(today(), W - m, base); g.globalAlpha = 1; }
+  return c;
 }
